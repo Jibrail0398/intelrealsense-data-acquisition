@@ -80,9 +80,10 @@ class MockDevice(CameraDevice):
         self._started = 0.0
         self._last = 0.0
         self._threshold: tuple[float, float] | None = None
+        self.plugged = True  # tests set False to simulate pulling the USB cable
 
     def is_available(self) -> bool:
-        return True
+        return self.plugged
 
     def open(self, config: CameraConfig) -> None:
         self.warning = None
@@ -98,6 +99,9 @@ class MockDevice(CameraDevice):
         self._open = False
 
     def read(self, timeout_ms: int = 1000) -> RawFrames | None:
+        if not self.plugged:
+            time.sleep(min(timeout_ms, 50) / 1000)
+            raise RuntimeError("Frame didn't arrive within the timeout (device unplugged)")
         if not self._open or self.active_color is None or self.active_depth is None:
             raise RuntimeError("Pipeline is not running")
         period = 1.0 / self.active_color.fps

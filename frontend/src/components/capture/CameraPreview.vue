@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RefreshCw } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import CameraStatusDot from '@/components/common/CameraStatusDot.vue'
@@ -16,6 +16,9 @@ const camera = useCameraStore()
 const capture = useCaptureStore()
 const { reading, probe, clear } = useDepthProbe()
 const actionError = ref<string | null>(null)
+
+// A distance read before the cable came out is not a reading any more.
+watch(() => camera.isConnected, (connected) => !connected && clear())
 
 const color = computed(() => camera.status?.color ?? camera.config?.color ?? { width: 640, height: 480, fps: 30 })
 const depth = computed(() => camera.status?.depth ?? camera.config?.depth ?? { width: 640, height: 480, fps: 30 })

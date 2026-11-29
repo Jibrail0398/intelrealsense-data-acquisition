@@ -37,6 +37,16 @@ export const useCaptureStore = defineStore('capture', () => {
       () => [projects.activeProjectId, projects.activeClassId, projects.activeClass?.name],
       () => void refreshContext(),
     )
+    // Camera unplugged during a countdown: stop it, instead of firing into an error at zero.
+    const camera = useCameraStore()
+    watch(
+      () => camera.isConnected,
+      (connected) => {
+        if (connected || countdown.value === null) return
+        stopTimer()
+        toast.error('Countdown stopped: the camera was disconnected')
+      },
+    )
     try {
       rules.value = await captureService.rules()
     } catch {

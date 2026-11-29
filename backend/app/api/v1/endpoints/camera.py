@@ -1,4 +1,5 @@
 import asyncio
+import time
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import StreamingResponse
@@ -19,6 +20,8 @@ from app.schemas.camera import (
 router = APIRouter(prefix="/camera", tags=["camera"])
 
 _BOUNDARY = "frame"
+# End a preview stream that has had no new frame for this long.
+_STALL_SECONDS = 2.0
 
 
 @router.get("/status", response_model=CameraStatus)
@@ -94,21 +97,37 @@ def depth_at(camera: Camera, x: int = Query(ge=0), y: int = Query(ge=0)) -> Dept
 
 @router.get("/stream/{kind}")
 async def stream(kind: str, request: Request, camera: Camera) -> StreamingResponse:
-    """MJPEG stream; use it as the `src` of an <img>."""
+    """MJPEG stream; use it as the `src` of an <img>.
+
+    The response ends by itself when the camera session it was opened for ends
+    (unplug, disconnect, restart) or no new frame arrives for a while. Relying
+    on the client to hang up is not enough: behind a proxy the disconnect may
+    never reach us, and each orphaned stream holds one of the browser's six
+    connections to the host until the app stops answering.
+    """
     if kind not in ("rgb", "depth"):
         raise AppError("Stream must be rgb or depth")
+    if not camera.is_connected:
+        raise CameraNotReadyError("Camera is not connected")
     period = 1 / max(get_settings().preview_fps, 1)
+    epoch = camera.epoch
 
     async def frames():
         last_seq = -1
-        while not await request.is_disconnected():
+        last_new = time.monotonic()
+        while camera.is_connected and camera.epoch == epoch:
+            if await request.is_disconnected():
+                return
             entry = camera.preview_jpeg(kind)
             if entry and entry[0] != last_seq:
                 last_seq, jpeg = entry
+                last_new = time.monotonic()
                 yield (
                     f"--{_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n".encode()
                     + jpeg + b"\r\n"
                 )
+            elif time.monotonic() - last_new > _STALL_SECONDS:
+                return
             await asyncio.sleep(period)
 
     return StreamingResponse(

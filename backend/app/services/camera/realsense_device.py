@@ -1,6 +1,8 @@
 """Intel RealSense camera over USB, through pyrealsense2."""
 
 import logging
+import threading
+import time
 
 import numpy as np
 
@@ -19,6 +21,10 @@ log = logging.getLogger(__name__)
 
 # Options whose numeric range is small enough to list every value with its description.
 _MAX_CHOICES = 24
+# pipeline.stop() on a camera that was just unplugged can block inside librealsense.
+_STOP_TIMEOUT_S = 3.0
+# How often read() polls the pipeline for a new frameset.
+_POLL_INTERVAL_S = 0.003
 
 
 class RealSenseDevice(CameraDevice):
@@ -33,11 +39,26 @@ class RealSenseDevice(CameraDevice):
         self._device = None
         self._align = None
         self._filters: tuple = ()
+        self._serial: str | None = None
+        # Set from librealsense's own thread the moment this camera leaves USB.
+        self._removed = threading.Event()
 
     # -- lifecycle ---------------------------------------------------------
 
     def is_available(self) -> bool:
-        return len(self._ctx.query_devices()) > 0
+        try:
+            return len(self._ctx.query_devices()) > 0
+        except RuntimeError:
+            return False
+
+    def still_attached(self) -> bool:
+        if self._removed.is_set():
+            return False
+        try:
+            serials = {d.get_info(self.rs.camera_info.serial_number) for d in self._ctx.query_devices()}
+        except RuntimeError:
+            return False
+        return self._serial in serials if self._serial else bool(serials)
 
     def open(self, config: CameraConfig) -> None:
         rs = self.rs
@@ -60,25 +81,65 @@ class RealSenseDevice(CameraDevice):
 
         self._pipeline = pipeline
         self._device = profile.get_device()
+        self._serial = self._device.get_info(rs.camera_info.serial_number)
+        self._removed.clear()
+        self._ctx.set_devices_changed_callback(self._on_devices_changed)
         self.depth_scale = float(self._device.first_depth_sensor().get_depth_scale())
         self.active_color = self._profile_of(profile.get_stream(rs.stream.color))
         self.active_depth = self._profile_of(profile.get_stream(rs.stream.depth))
         self.set_processing(config.align_to_color, config.filters)
 
     def close(self) -> None:
-        if self._pipeline is not None:
-            try:
-                self._pipeline.stop()
-            except RuntimeError:
-                pass
-        self._pipeline = None
+        pipeline, self._pipeline = self._pipeline, None
         self._device = None
+        self._serial = None
         self.active_color = self.active_depth = None
+        self._align, self._filters = None, ()  # the temporal filter holds old frames
+        if pipeline is not None:
+            stopper = threading.Thread(target=self._stop_quietly, args=(pipeline,), daemon=True)
+            stopper.start()
+            stopper.join(_STOP_TIMEOUT_S)
+            if stopper.is_alive():
+                log.warning("pipeline.stop() did not return within %.0f s; abandoning it", _STOP_TIMEOUT_S)
+        # A context that saw its device vanish does not always notice it coming back,
+        # so start from a fresh one; otherwise a replugged camera may need an app restart.
+        self._ctx = self.rs.context()
+
+    def _on_devices_changed(self, info) -> None:
+        device = self._device
+        try:
+            if device is not None and info.was_removed(device):
+                log.warning("RealSense %s was removed from USB", self._serial)
+                self._removed.set()
+        except Exception:  # the device object may already be invalid
+            self._removed.set()
+
+    @staticmethod
+    def _stop_quietly(pipeline) -> None:
+        try:
+            pipeline.stop()
+        except Exception as exc:  # device already gone
+            log.info("pipeline.stop(): %s", exc)
 
     def read(self, timeout_ms: int = 1000) -> RawFrames | None:
-        if self._pipeline is None:
+        pipeline = self._pipeline
+        if pipeline is None:
             raise RuntimeError("Pipeline is not running")
-        frames = self._pipeline.wait_for_frames(timeout_ms)
+        # Not wait_for_frames(): when the device disappears it does not give up after
+        # timeout_ms, it restarts the pipeline and waits for the camera to come back
+        # (about 16 s on a D435), so an unplug went unnoticed for that long.
+        # poll_for_frames() never blocks, so our own deadline and the removal
+        # callback decide when the camera is gone.
+        deadline = time.monotonic() + timeout_ms / 1000
+        while True:
+            if self._removed.is_set():
+                raise RuntimeError("Camera was removed from USB")
+            frames = pipeline.poll_for_frames()
+            if frames:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Frame didn't arrive within {timeout_ms} ms")
+            time.sleep(_POLL_INTERVAL_S)
         align, filters = self._align, self._filters
         if align is not None:
             frames = align.process(frames)

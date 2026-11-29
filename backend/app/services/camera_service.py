@@ -3,7 +3,7 @@
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import AppError
+from app.core.exceptions import AppError, CameraNotReadyError
 from app.schemas.camera import CameraConfig, CameraConfigUpdate, SensorOptions, SetOptionRequest
 from app.services.camera import CameraManager
 from app.services.event_hub import EventHub
@@ -36,7 +36,10 @@ class CameraService:
 
     def sensor_options(self) -> list[SensorOptions]:
         device = self.camera.require_connected()
-        return device.sensor_options()
+        try:
+            return device.sensor_options()
+        except RuntimeError as exc:  # unplugged between the check and the read
+            raise CameraNotReadyError(f"Camera is not responding: {exc}") from exc
 
     def set_option(self, req: SetOptionRequest) -> list[SensorOptions]:
         device = self.camera.require_connected()
@@ -50,11 +53,12 @@ class CameraService:
         sensor_values.pop(req.option, None)  # re-insert so replay order follows the user's order
         sensor_values[req.option] = req.value
         self._store(config)
-        return device.sensor_options()
+        return self.sensor_options()
 
     def reset_options(self) -> list[SensorOptions]:
+        sensors = self.sensor_options()
         device = self.camera.require_connected()
-        for sensor in device.sensor_options():
+        for sensor in sensors:
             for opt in sensor.options:
                 if opt.read_only or opt.value == opt.default:
                     continue
@@ -64,7 +68,7 @@ class CameraService:
                     pass
         config = self.camera.config.model_copy(update={"options": {}}, deep=True)
         self._store(config)
-        return device.sensor_options()
+        return self.sensor_options()
 
     def _store(self, config: CameraConfig) -> None:
         self.settings.save_camera_config(config)

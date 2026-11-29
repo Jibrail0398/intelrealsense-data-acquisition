@@ -24,6 +24,7 @@ from app.services.event_hub import EventHub
 log = logging.getLogger(__name__)
 
 _MAX_READ_FAILURES = 3
+_UNPLUGGED = "Camera unplugged. Plug it back in; it reconnects by itself."
 
 
 @dataclass
@@ -62,6 +63,9 @@ class CameraManager:
 
         self._latest: FrameBundle | None = None
         self._seq = 0
+        # Bumped on every open and close. A preview stream started in one epoch ends when it
+        # changes, so no HTTP connection outlives the camera session it was showing.
+        self._epoch = 0
         self._frame_times: deque[float] = deque(maxlen=30)
         self._frame_cond = threading.Condition()
         self._preview_cache: dict[str, tuple[int, bytes]] = {}
@@ -88,6 +92,10 @@ class CameraManager:
     @property
     def is_connected(self) -> bool:
         return self._status == "connected"
+
+    @property
+    def epoch(self) -> int:
+        return self._epoch
 
     def start(self) -> None:
         try:
@@ -223,7 +231,13 @@ class CameraManager:
             except Exception as exc:  # timeout, unplugged, USB error
                 failures += 1
                 log.warning("Frame read failed (%d/%d): %s", failures, _MAX_READ_FAILURES, exc)
-                if failures >= _MAX_READ_FAILURES:
+                # Stop serving the last frame at once; it no longer shows what the camera sees.
+                self._drop_frames()
+                if not self._attached():
+                    failures = 0
+                    self._close_device()
+                    self._set_status("disconnected", _UNPLUGGED)
+                elif failures >= _MAX_READ_FAILURES:
                     failures = 0
                     self._close_device()
                     self._set_status("disconnected", "Camera stopped sending frames. Check the USB cable.")
@@ -248,13 +262,16 @@ class CameraManager:
             return False
         try:
             if not device.is_available():
-                self._set_status("disconnected", "No RealSense camera detected on USB")
+                # Keep saying "unplugged" until it is back, rather than a generic "not detected".
+                if self._message != _UNPLUGGED:
+                    self._set_status("disconnected", "No RealSense camera detected on USB")
                 return False
             self._set_status("connecting", "Starting camera streams…")
             with self._device_lock:
                 device.open(self._config)
                 self._apply_saved_options(device)
             self._open = True
+            self._epoch += 1
             self._frame_times.clear()
             self._set_status("connected", device.warning)
             return True
@@ -272,15 +289,31 @@ class CameraManager:
                 except Exception as exc:
                     log.info("Skipped saved option %s.%s: %s", sensor, option, exc)
 
+    def _attached(self) -> bool:
+        try:
+            return self._device is not None and self._device.still_attached()
+        except Exception:
+            return False
+
+    def _drop_frames(self) -> None:
+        with self._frame_cond:
+            self._latest = None
+            self._preview_cache.clear()
+            self._frame_times.clear()
+            self._frame_cond.notify_all()
+
     def _close_device(self) -> None:
+        was_open = self._open
         with self._device_lock:
             if self._device is not None and self._open:
-                self._device.close()
+                try:
+                    self._device.close()
+                except Exception:
+                    log.exception("Closing the camera failed")
             self._open = False
-        self._latest = None
-        self._preview_cache.clear()
-        with self._frame_cond:
-            self._frame_cond.notify_all()
+        if was_open:
+            self._epoch += 1
+        self._drop_frames()
 
     def _sleep(self, seconds: float) -> None:
         self._wake.wait(seconds)

@@ -34,6 +34,10 @@ class CameraDevice(ABC):
     def is_available(self) -> bool:
         """True when a device is plugged in and can be opened."""
 
+    def still_attached(self) -> bool:
+        """After a failed read: is the opened camera still on USB? Defaults to is_available()."""
+        return self.is_available()
+
     @abstractmethod
     def open(self, config: CameraConfig) -> None: ...
 
