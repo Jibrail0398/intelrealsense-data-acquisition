@@ -14,3 +14,5 @@ class CaptureRules(BaseModel):
 class SessionState(BaseModel):
     active_project_id: int | None = None
     active_class_id: int | None = None
+    # Subject projects only; always a subject of active_class_id.
+    active_subject_id: int | None = None

@@ -6,6 +6,7 @@ import CameraPreview from '@/components/capture/CameraPreview.vue'
 import CaptureControl from '@/components/capture/CaptureControl.vue'
 import ClassPanel from '@/components/capture/ClassPanel.vue'
 import RecentStrip from '@/components/capture/RecentStrip.vue'
+import SubjectPanel from '@/components/capture/SubjectPanel.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import ProjectCreateDialog from '@/components/project/ProjectCreateDialog.vue'
 import ProjectPickerDialog from '@/components/project/ProjectPickerDialog.vue'
@@ -27,6 +28,15 @@ useCaptureShortcuts({
   capture: () => capture.trigger(),
   nextClass: () => projects.stepClass(1),
   prevClass: () => projects.stepClass(-1),
+  // Focus the subject name field: the one in the maximized preview if it is open.
+  nameSubject: () => {
+    if (!projects.tracksSubjects) return false
+    const field =
+      document.querySelector<HTMLInputElement>('[role="dialog"] [data-subject-input]') ??
+      document.querySelector<HTMLInputElement>('[data-subject-input]')
+    field?.focus()
+    return Boolean(field)
+  },
   cancel: () => capture.cancel(),
 })
 
@@ -67,6 +77,7 @@ function openCreate() {
       <div class="flex flex-col gap-6">
         <template v-if="projects.activeProject">
           <ClassPanel @edit="settingsOpen = true" />
+          <SubjectPanel v-if="projects.tracksSubjects" />
           <CaptureControl class="flex-1" />
         </template>
         <section

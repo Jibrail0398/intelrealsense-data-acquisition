@@ -122,8 +122,8 @@ function onSearch() {
         <Input
           v-model="history.filters.q"
           class="h-[34px] pl-9"
-          placeholder="Search image name"
-          aria-label="Search image name"
+          placeholder="Search image or subject"
+          aria-label="Search image or subject name"
           @input="onSearch"
         />
       </div>

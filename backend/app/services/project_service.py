@@ -1,5 +1,6 @@
 """Projects, their classes, and the folder tree they own on disk."""
 
+import shutil
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -8,9 +9,11 @@ from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.models import Project, ProjectClass
 from app.repositories.capture_repository import CaptureRepository
 from app.repositories.project_repository import ProjectRepository
+from app.repositories.subject_repository import SubjectRepository
 from app.schemas.project import ClassOut, ProjectCreate, ProjectDeleteResult, ProjectOut, ProjectUpdate
 from app.services.event_hub import EventHub
-from app.services.image_writer import FORMATS, class_dir
+from app.services.file_moves import move_all, prune_empty
+from app.services.image_writer import FORMATS, class_dir, shot_dir
 from app.services.project_cleanup import CleanupResult, delete_project_files, owned_dirs
 from app.services.settings_service import SettingsService
 from app.utils.naming import image_name, parse_index
@@ -42,7 +45,9 @@ class ProjectService:
         if self.projects.get_by_name(data.name):
             raise ConflictError(f'A project named "{data.name}" already exists')
         destination = self._prepare_destination(data.destination_dir)
-        project = Project(name=data.name, destination_dir=str(destination), formats=data.formats)
+        project = Project(
+            name=data.name, destination_dir=str(destination), formats=data.formats, subject_mode=data.subject_mode
+        )
         project.classes = [ProjectClass(name=n, position=i) for i, n in enumerate(data.classes)]
         self.projects.add(project)
         self.db.commit()
@@ -62,6 +67,13 @@ class ProjectService:
             project.destination_dir = str(self._prepare_destination(data.destination_dir))
         if data.formats is not None:
             project.formats = data.formats
+        if data.subject_mode is not None and data.subject_mode != project.subject_mode:
+            taken = self.projects.total_counts().get(project.id, 0)
+            if taken:
+                raise ConflictError(
+                    f"This project already has {taken} images; subject tracking can only change before the first shot"
+                )
+            project.subject_mode = data.subject_mode
         self.db.commit()
         self._ensure_tree(project)
         self._changed(project.id)
@@ -110,7 +122,10 @@ class ProjectService:
         if cls.name == new_name:
             return self.get(project.id)
         self._assert_unique_class(project, new_name, ignore_id=cls.id)
-        self._move_class_files(project, cls.name, new_name)
+        if project.subject_mode:
+            self._move_subject_class(project, cls, new_name)
+        else:
+            self._move_class_files(project, cls.name, new_name)
         self.captures.rename_class(project.id, cls.id, new_name)
         cls.name = new_name
         self.db.commit()
@@ -178,13 +193,53 @@ class ProjectService:
 
     @staticmethod
     def _ensure_tree(project: Project) -> None:
-        """Create {dest}/{format}/{class}/ so the layout is visible before the first shot."""
-        for key in project.formats:
-            for cls in project.classes:
-                try:
-                    class_dir(project.destination_dir, FORMATS[key], cls.name).mkdir(parents=True, exist_ok=True)
-                except OSError:
-                    pass  # writing the first shot reports the real error
+        """Create the folders before the first shot, so the layout is visible:
+        {dest}/{format}/{class}/, or {dest}/{class}/{subject}/{format}/ with subjects."""
+        folders: list[Path] = []
+        for cls in project.classes:
+            if not project.subject_mode:
+                folders += [shot_dir(project.destination_dir, FORMATS[k], cls.name) for k in project.formats]
+                continue
+            folders.append(Path(project.destination_dir) / cls.name)
+            for subject in cls.subjects:
+                folders += [
+                    shot_dir(project.destination_dir, FORMATS[k], cls.name, subject.name) for k in project.formats
+                ]
+        for folder in folders:
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                pass  # writing the first shot reports the real error
+
+    def _move_subject_class(self, project: Project, cls: ProjectClass, new: str) -> None:
+        """Subject layout: {dest}/{old}/... -> {dest}/{new}/...; file names hold the subject, so they stay."""
+        moves: list[tuple[Path, Path]] = []
+        record_updates: list[tuple] = []
+        for record in self.captures.for_class_id(project.id, cls.id):
+            new_files = {}
+            for key, raw in record.files.items():
+                src = Path(raw)  # {root}/{class}/{subject}/{format}/{file}
+                dst = src.parents[3] / new / src.parents[1].name / src.parent.name / src.name
+                if src.exists():
+                    moves.append((src, dst))
+                new_files[key] = str(dst)
+            record_updates.append((record, new_files))
+
+        old_dir = Path(project.destination_dir) / cls.name
+        tracked = {src for src, _ in moves}
+        if old_dir.is_dir():
+            for entry in old_dir.rglob("*"):
+                if entry.is_file() and entry not in tracked:
+                    moves.append((entry, old_dir.parent / new / entry.relative_to(old_dir)))
+
+        move_all(moves)
+        for record, files in record_updates:
+            record.files = files
+        prune_empty({src.parent for src, _ in moves} | {old_dir}, Path(project.destination_dir))
+        # Folders of subjects without shots are not moved file by file; _ensure_tree
+        # recreates them under the new name, so an old tree holding no file can go.
+        if old_dir.is_dir() and not any(p.is_file() for p in old_dir.rglob("*")):
+            shutil.rmtree(old_dir, ignore_errors=True)
 
     def _move_class_files(self, project: Project, old: str, new: str) -> None:
         """Rename files `old-0001.ext` -> `new-0001.ext` and their class folders, all formats."""
@@ -212,21 +267,7 @@ class ProjectService:
                 if idx is not None and entry not in tracked:
                     moves.append((entry, directory.parent / new / f"{image_name(new, idx)}{entry.suffix}"))
 
-        clashes = [dst for _, dst in moves if dst.exists()]
-        if clashes:
-            raise ConflictError(f"Cannot rename: {clashes[0]} already exists")
-
-        done: list[tuple[Path, Path]] = []
-        try:
-            for src, dst in moves:
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                src.rename(dst)
-                done.append((src, dst))
-        except OSError as exc:
-            for src, dst in reversed(done):
-                dst.rename(src)
-            raise AppError(f"Could not rename files on disk: {exc}") from exc
-
+        move_all(moves)
         for record, name, files in record_updates:
             record.image_name = name
             record.files = files
@@ -238,13 +279,18 @@ class ProjectService:
 
     def _out(self, project: Project, total: int) -> ProjectOut:
         counts = self.projects.class_counts(project.id)
+        subject_counts = SubjectRepository(self.db).counts_per_class(project.id)
         return ProjectOut(
             id=project.id,
             name=project.name,
             destination_dir=project.destination_dir,
             formats=project.formats,
+            subject_mode=project.subject_mode,
             classes=[
-                ClassOut(id=c.id, name=c.name, position=c.position, count=counts.get(c.id, 0))
+                ClassOut(
+                    id=c.id, name=c.name, position=c.position, count=counts.get(c.id, 0),
+                    subject_count=subject_counts.get(c.id, 0),
+                )
                 for c in sorted(project.classes, key=lambda c: c.position)
             ],
             total_captures=total,

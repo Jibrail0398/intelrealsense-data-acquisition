@@ -14,6 +14,8 @@ export interface CaptureRecord {
   project_name: string
   class_id: number | null
   class_name: string
+  subject_id: number | null
+  subject_name: string | null
   image_name: string
   index: number
   files: Partial<Record<FormatKey, string>>

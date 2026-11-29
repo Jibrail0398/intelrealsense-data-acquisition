@@ -23,6 +23,7 @@ import ClassEditor from './ClassEditor.vue'
 import DirectoryField from './DirectoryField.vue'
 import FormatChecklist from './FormatChecklist.vue'
 import ProjectDeleteDialog from './ProjectDeleteDialog.vue'
+import SubjectModeField from './SubjectModeField.vue'
 
 const open = defineModel<boolean>('open', { required: true })
 const projects = useProjectStore()
@@ -32,6 +33,9 @@ const name = ref('')
 const destination = ref('')
 const formats = ref<FormatKey[]>([])
 const formatSave = useAutoSave()
+const subjectSave = useAutoSave()
+const subjectMode = ref(false)
+const subjectModeLocked = computed(() => (project.value?.total_captures ?? 0) > 0)
 const confirmOpen = ref(false)
 const fieldError = ref<string | null>(null)
 
@@ -40,7 +44,15 @@ watch([open, project], () => {
   name.value = project.value.name
   destination.value = project.value.destination_dir
   formats.value = [...project.value.formats]
+  subjectMode.value = project.value.subject_mode
 }, { immediate: true })
+
+async function saveSubjectMode(value: boolean) {
+  if (!project.value) return
+  subjectMode.value = value
+  const saved = await subjectSave.run(() => projects.update(project.value!.id, { subject_mode: value }))
+  if (!saved) subjectMode.value = project.value.subject_mode
+}
 
 async function saveFormats(next: FormatKey[]) {
   if (!project.value) return
@@ -99,6 +111,19 @@ async function saveField(field: 'name' | 'destination_dir', value: string) {
         </div>
       </section>
       <p v-if="fieldError" class="text-negative" role="alert">{{ fieldError }}</p>
+
+      <section class="grid gap-2">
+        <div class="flex items-center justify-between">
+          <Label>Subjects</Label>
+          <SavedStamp :state="subjectSave.state.value" :error="subjectSave.error.value" />
+        </div>
+        <SubjectModeField
+          :model-value="subjectMode"
+          :disabled="subjectModeLocked"
+          :disabled-reason="`Fixed now that the project has ${project.total_captures} images: its folders already follow this layout.`"
+          @update:model-value="saveSubjectMode"
+        />
+      </section>
 
       <section class="grid gap-2">
         <div class="flex items-center justify-between">

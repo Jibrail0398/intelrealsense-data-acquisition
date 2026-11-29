@@ -5,6 +5,7 @@ import type {
   ProjectDeleteResult,
   ProjectUpdate,
   SessionState,
+  Subject,
 } from '@/types'
 
 import { api } from './api'
@@ -28,6 +29,16 @@ export const projectService = {
     api.delete<Project>(`/projects/${id}/classes/${classId}`).then((r) => r.data),
   reorderClasses: (id: number, classIds: number[]) =>
     api.put<Project>(`/projects/${id}/classes/order`, { class_ids: classIds }).then((r) => r.data),
+
+  subjects: (id: number, classId: number) =>
+    api.get<Subject[]>(`/projects/${id}/classes/${classId}/subjects`).then((r) => r.data),
+  /** Creates the subject, or returns the existing one with that name in the class. */
+  nameSubject: (id: number, classId: number, name: string) =>
+    api.post<Subject>(`/projects/${id}/classes/${classId}/subjects`, { name }).then((r) => r.data),
+  renameSubject: (id: number, classId: number, subjectId: number, name: string) =>
+    api.patch<Subject>(`/projects/${id}/classes/${classId}/subjects/${subjectId}`, { name }).then((r) => r.data),
+  removeSubject: (id: number, classId: number, subjectId: number) =>
+    api.delete(`/projects/${id}/classes/${classId}/subjects/${subjectId}`),
 
   session: () => api.get<SessionState>('/session').then((r) => r.data),
   saveSession: (state: SessionState) => api.put<SessionState>('/session', state).then((r) => r.data),

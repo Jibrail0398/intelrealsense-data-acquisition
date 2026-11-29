@@ -34,7 +34,8 @@ export const useCaptureStore = defineStore('capture', () => {
     eventSocket.on('settings.capture_rules', (r: CaptureRules) => (rules.value = r))
     eventSocket.on('capture.deleted', () => void refreshContext())
     watch(
-      () => [projects.activeProjectId, projects.activeClassId, projects.activeClass?.name],
+      () => [projects.activeProjectId, projects.activeClassId, projects.activeClass?.name,
+        projects.activeSubjectId, projects.activeSubject?.name],
       () => void refreshContext(),
     )
     // Camera unplugged during a countdown: stop it, instead of firing into an error at zero.
@@ -66,7 +67,9 @@ export const useCaptureStore = defineStore('capture', () => {
     }
     const [page, next] = await Promise.allSettled([
       captureService.history({ project_id: pid, limit: RECENT_LIMIT }),
-      cid ? captureService.nextName(pid, cid) : Promise.resolve(null),
+      cid && (!projects.tracksSubjects || projects.activeSubjectId)
+        ? captureService.nextName(pid, cid, projects.activeSubjectId)
+        : Promise.resolve(null),
     ])
     recent.value = page.status === 'fulfilled' ? page.value.items : []
     nextName.value = next.status === 'fulfilled' ? next.value : null
@@ -81,6 +84,7 @@ export const useCaptureStore = defineStore('capture', () => {
     const camera = useCameraStore()
     if (!projects.activeProject) return 'Create or select a project first'
     if (!projects.activeClass) return 'Choose a class first'
+    if (projects.tracksSubjects && !projects.activeSubject) return 'Name the subject first (press N)'
     if (!projects.activeProject.formats.length) return 'Select at least one output format'
     if (!camera.isConnected) return 'Camera is not connected'
     return null
@@ -131,12 +135,12 @@ export const useCaptureStore = defineStore('capture', () => {
     busy.value = true
     progress.value = { done: 0, total: rules.value.images_per_take }
     try {
-      const result = await captureService.capture(project.id, cls.id)
+      const result = await captureService.capture(project.id, cls.id, projects.activeSubjectId)
       const shots = result.captures
       const first = shots[0]?.image_name
       const last = shots[shots.length - 1]?.image_name
       toast.success(shots.length > 1 ? `Saved ${first} to ${last}` : `Saved ${first}`, {
-        description: `${plural(shots.length, 'image')} in ${cls.name} · ${project.formats.join(', ')}`,
+        description: `${plural(shots.length, 'image')}${projects.activeSubject ? ` of ${projects.activeSubject.name}` : ''} in ${cls.name} · ${project.formats.join(', ')}`,
       })
     } catch (err) {
       toast.error('Capture failed', { description: errorMessage(err) })

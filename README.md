@@ -195,13 +195,23 @@ Saat aktif, layar Capture menandainya dengan "(simulated)".
    - nama projek;
    - kelas (mis. `stunting`, `tidak stunting`; tekan Enter setiap selesai mengetik satu kelas);
    - format output (checkbox, boleh lebih dari satu);
+   - **Track individual subjects** (opsional): centang bila setiap objek yang difoto adalah individu yang
+     harus dibedakan, misalnya anak (berdasarkan nama), kucing tertentu, atau produk tertentu. Istilahnya
+     *subject* (identitas individu). Gunanya, semua pose satu subjek tersimpan di satu folder, sehingga dataset
+     bisa dibagi train/test **per subjek** (*subject-wise split*) dan anak yang sama tidak muncul di keduanya.
+     Pilihan ini hanya bisa diubah selama projek belum punya gambar;
    - folder tujuan: **Choose folder** membuka dialog folder bawaan sistem operasi. Jika dialog itu tidak
      tersedia, muncul penjelajah folder di dalam aplikasi.
 2. **Pilih kelas** yang sedang difoto di panel *Capturing class* (atau tekan `←` / `→`).
 3. **Ambil gambar**: klik **Capture** atau tekan `Space`. Nama file berikutnya selalu terlihat di panel *Next shot*.
-4. Ubah kelas, format, nama, atau folder kapan saja lewat **Project settings**. Mengganti nama kelas ikut
+4. **Projek dengan subjek**: sebelum memotret, tulis nama subjek di panel *Subject* (atau tekan `N`), lalu
+   Enter. Satu subjek bisa dipotret berkali-kali (berbagai pose) sampai Anda menamai subjek berikutnya. Nama
+   yang sudah ada di kelas itu dipilih kembali dan penomorannya dilanjutkan. Saat pindah kelas dengan `←`/`→`,
+   subjek tidak ikut pindah: tiap kelas mengingat subjek terakhirnya sendiri. Subjek bisa diganti nama (file
+   ikut diganti) dan dihapus selama belum punya gambar.
+5. Ubah kelas, format, nama, atau folder kapan saja lewat **Project settings**. Mengganti nama kelas ikut
    mengganti nama folder dan file yang sudah ada di disk.
-5. **Hapus projek** lewat ikon tempat sampah di daftar **Select project** (atau tombol *Delete project* di
+6. **Hapus projek** lewat ikon tempat sampah di daftar **Select project** (atau tombol *Delete project* di
    Project settings). Modal konfirmasi menanyakan **Yes / No**, dengan checkbox **Also delete its files and folders**:
    - tidak dicentang: projek dan riwayatnya dihapus dari aplikasi, file gambar tetap ada di disk;
    - dicentang: file gambar projek dan folder `{format}/{kelas}/` miliknya juga dihapus permanen. File lain di
@@ -224,6 +234,27 @@ Saat aktif, layar Capture menandainya dengan "(simulated)".
 └── npy/                     Depth NumPy uint16 (nilai depth mentah)
 ```
 
+Projek yang mencentang **Track individual subjects** memakai susunan per kelas, lalu per subjek:
+
+```
+{folder tujuan}/
+├── stunting/                kelas
+│   ├── Dani/                subjek
+│   │   ├── png/
+│   │   │   ├── Dani-0001.png
+│   │   │   └── Dani-0002.png
+│   │   └── npy/
+│   │       ├── Dani-0001.npy
+│   │       └── Dani-0002.npy
+│   └── Aldi/
+│       └── ...
+└── tidak stunting/
+    └── Siti/
+        └── ...
+```
+
+Penomoran dimulai dari 0001 untuk setiap subjek. Projek lama (tanpa subjek) tetap memakai susunan di atas.
+
 - RGB dan depth dalam satu nomor berasal dari **frameset yang sama** (tersinkron), sehingga
   `png/stunting/stunting-0007.png` berpasangan dengan `npy/stunting/stunting-0007.npy`.
 - Secara default depth di-*align* ke RGB, jadi piksel (x, y) di kedua file adalah titik yang sama.
@@ -241,6 +272,7 @@ Saat aktif, layar Capture menandainya dengan "(simulated)".
 | `Space` | Ambil gambar (memulai timer bila timer diaktifkan) |
 | `→` atau `↓` | Kelas berikutnya |
 | `←` atau `↑` | Kelas sebelumnya |
+| `N` | Ketik nama subjek berikutnya (projek dengan subjek) |
 | `Esc` | Batalkan countdown timer |
 
 Shortcut tidak berlaku saat mengetik di kolom input atau saat dialog terbuka. Kombinasi `Alt+panah` dan
@@ -311,10 +343,11 @@ Dokumentasi interaktif lengkap tersedia di **http://127.0.0.1:8000/docs** saat b
 | Grup | Endpoint |
 | ---- | -------- |
 | Projek | `GET/POST /projects`, `GET/PATCH /projects/{id}`, `DELETE /projects/{id}?delete_files=true\|false`, `POST /projects/{id}/classes`, `PATCH/DELETE /projects/{id}/classes/{cid}`, `PUT /projects/{id}/classes/order`, `GET /formats` |
-| Sesi | `GET/PUT /session` (projek & kelas aktif) |
+| Sesi | `GET/PUT /session` (projek, kelas & subjek aktif) |
 | Kamera | `GET /camera/status`, `POST /camera/connect`, `POST /camera/disconnect`, `POST /camera/reset`, `GET /camera/capabilities`, `GET/PUT /camera/config`, `GET/PUT /camera/options`, `POST /camera/options/reset`, `GET /camera/depth?x=&y=`, `GET /camera/stream/{rgb\|depth}` (MJPEG) |
 | Capture | `POST /capture`, `GET /capture/next-name` |
-| Riwayat | `GET /history` (filter `project_id`, `class_name`, `date_from`, `date_to`, `q`), `GET /history/{id}/thumbnail`, `DELETE /history/{id}` |
+| Subjek | `GET/POST /projects/{id}/classes/{cid}/subjects`, `PATCH/DELETE /projects/{id}/classes/{cid}/subjects/{sid}` |
+| Riwayat | `GET /history` (filter `project_id`, `class_name`, `date_from`, `date_to`, `q` juga mencari nama subjek), `GET /history/{id}/thumbnail`, `DELETE /history/{id}` |
 | Pengaturan | `GET/PUT /settings/capture-rules` |
 | Sistem | `GET /system/health`, `POST /system/pick-directory`, `GET/POST /system/directories` |
 | Realtime | WebSocket `/events`: `camera.status`, `capture.started/progress/completed/failed`, `project.updated/deleted`, `capture.deleted`, `camera.config`, `settings.capture_rules` |

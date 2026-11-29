@@ -8,6 +8,7 @@ from app.utils.time import as_utc
 class CaptureRequest(BaseModel):
     project_id: int
     class_id: int
+    subject_id: int | None = None  # required when the project tracks subjects
     # Overrides of the saved capture rules; omitted -> use the rules.
     images_per_take: int | None = Field(None, ge=1, le=100)
     burst_interval_ms: int | None = Field(None, ge=0, le=10_000)
@@ -21,6 +22,8 @@ class CaptureOut(BaseModel):
     project_name: str = ""
     class_id: int | None
     class_name: str
+    subject_id: int | None = None
+    subject_name: str | None = None
     image_name: str
     index: int
     files: dict[str, str]

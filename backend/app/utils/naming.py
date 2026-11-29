@@ -8,17 +8,26 @@ _ILLEGAL = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 INDEX_DIGITS = 4
 
 
-def validate_class_name(name: str) -> str:
+def validate_folder_name(name: str, what: str = "Name") -> str:
+    """A class or subject name, used as-is for a folder and a file name prefix."""
     cleaned = " ".join(name.split())
     if not cleaned:
-        raise ValueError("Class name cannot be empty")
+        raise ValueError(f"{what} cannot be empty")
     if _ILLEGAL.search(cleaned):
-        raise ValueError('Class name cannot contain \\ / : * ? " < > |')
+        raise ValueError(f'{what} cannot contain \\ / : * ? " < > |')
     if cleaned.startswith(".") or cleaned in {".", ".."}:
-        raise ValueError("Class name cannot start with a dot")
+        raise ValueError(f"{what} cannot start with a dot")
     if len(cleaned) > 120:
-        raise ValueError("Class name is too long (max 120 characters)")
+        raise ValueError(f"{what} is too long (max 120 characters)")
     return cleaned
+
+
+def validate_class_name(name: str) -> str:
+    return validate_folder_name(name, "Class name")
+
+
+def validate_subject_name(name: str) -> str:
+    return validate_folder_name(name, "Subject name")
 
 
 def image_name(class_name: str, index: int) -> str:

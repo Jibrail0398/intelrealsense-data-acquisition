@@ -22,6 +22,7 @@ import ClassListInput from './ClassListInput.vue'
 import DirectoryField from './DirectoryField.vue'
 import FormatChecklist from './FormatChecklist.vue'
 import LayoutPreview from './LayoutPreview.vue'
+import SubjectModeField from './SubjectModeField.vue'
 
 const open = defineModel<boolean>('open', { required: true })
 const projects = useProjectStore()
@@ -31,13 +32,14 @@ const form = reactive({
   classes: [] as string[],
   formats: [...DEFAULT_FORMATS] as FormatKey[],
   destination: '',
+  subjectMode: false,
 })
 const saving = ref(false)
 const error = ref<string | null>(null)
 
 watch(open, (isOpen) => {
   if (!isOpen) return
-  Object.assign(form, { name: '', classes: [], formats: [...DEFAULT_FORMATS], destination: '' })
+  Object.assign(form, { name: '', classes: [], formats: [...DEFAULT_FORMATS], destination: '', subjectMode: false })
   error.value = null
 })
 
@@ -61,6 +63,7 @@ async function submit() {
       classes: form.classes,
       formats: form.formats,
       destination_dir: form.destination.trim(),
+      subject_mode: form.subjectMode,
     })
     toast.success(`Project ${project.name} created`, { description: project.destination_dir })
     open.value = false
@@ -93,9 +96,15 @@ async function submit() {
             <Label for="project-classes">Classes</Label>
             <ClassListInput id="project-classes" v-model="form.classes" described-by="classes-help" />
             <p id="classes-help" class="text-small text-subtle">
-              Each class gets its own folder; files are named after it, e.g. stunting-0001.
+              <template v-if="form.subjectMode">
+                Each class gets its own folder with one folder per subject; files are named after the subject, e.g.
+                Dani-0001.
+              </template>
+              <template v-else>Each class gets its own folder; files are named after it, e.g. stunting-0001.</template>
             </p>
           </div>
+
+          <SubjectModeField v-model="form.subjectMode" />
 
           <div class="grid gap-2">
             <Label>Output formats</Label>
@@ -110,7 +119,12 @@ async function submit() {
 
         <div class="min-w-0">
           <p class="mb-2 text-subtle">What will be written</p>
-          <LayoutPreview :destination="form.destination" :formats="form.formats" :classes="form.classes" />
+          <LayoutPreview
+            :destination="form.destination"
+            :formats="form.formats"
+            :classes="form.classes"
+            :subjects="form.subjectMode"
+          />
         </div>
       </form>
 

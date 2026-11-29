@@ -33,8 +33,11 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 def init_db(bind: Engine | None = None) -> None:
     # Import models so they register on Base.metadata before create_all.
     import app.models  # noqa: F401
+    from app.db.migrations import add_missing_columns
 
-    Base.metadata.create_all(bind=bind or engine)
+    target = bind or engine
+    Base.metadata.create_all(bind=target)
+    add_missing_columns(target)
 
 
 def get_session() -> Iterator[Session]:

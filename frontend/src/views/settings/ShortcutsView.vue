@@ -37,6 +37,7 @@ import { SHORTCUTS } from '@/constants/shortcuts'
       <ul class="grid gap-2 text-subtle">
         <li><span class="text-ink">Space</span> only scrolls a page by default; on Capture it is taken over.</li>
         <li><span class="text-ink">Arrow keys</span> have no job on a page that does not scroll sideways.</li>
+        <li><span class="text-ink">N</span> types nothing until a field has focus; it moves the focus to the subject field.</li>
         <li><span class="text-ink">Alt + arrows</span> were avoided: they are the browser's back and forward.</li>
         <li><span class="text-ink">Ctrl and ⌘ combinations</span> were avoided: the browser owns most of them.</li>
       </ul>

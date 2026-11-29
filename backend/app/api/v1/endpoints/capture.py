@@ -13,5 +13,7 @@ def capture(req: CaptureRequest, service: Captures) -> CaptureResult:
 
 
 @router.get("/next-name", response_model=NextName)
-def next_name(service: Captures, project_id: int = Query(), class_id: int = Query()) -> NextName:
-    return service.next_name(project_id, class_id)
+def next_name(
+    service: Captures, project_id: int = Query(), class_id: int = Query(), subject_id: int | None = Query(None)
+) -> NextName:
+    return service.next_name(project_id, class_id, subject_id)

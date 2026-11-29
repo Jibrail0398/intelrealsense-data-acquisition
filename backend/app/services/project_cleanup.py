@@ -1,10 +1,10 @@
 """Removing a deleted project's images from disk.
 
-Only folders the app created for this project are removed:
-``{destination}/{format}/{class}/`` for every class the project has or had,
-plus folders its captures were written to. Format folders and the destination
-itself are removed only when that leaves them empty, so files the user keeps
-next to the dataset are never touched. A class folder that another project
+Only folders the app created for this project are removed: its class folders,
+``{destination}/{format}/{class}/`` (or ``{destination}/{class}/`` when it tracks
+subjects) for every class it has or had, plus folders its captures were written
+to. Format folders and the destination itself are removed only when that leaves
+them empty, so files the user keeps next to the dataset are never touched. A class folder that another project
 also writes to is not removed; only this project's own files in it are.
 """
 
@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.models import CaptureRecord, Project
+from app.services.file_moves import prune_empty
 from app.services.image_writer import FORMATS, class_dir
 
 
@@ -28,9 +29,19 @@ def owned_dirs(project: Project, records: Iterable[CaptureRecord]) -> set[Path]:
     """Every class folder this project writes to, resolved."""
     records = list(records)
     names = {c.name for c in project.classes} | {r.class_name for r in records}
-    dirs = {class_dir(project.destination_dir, f, n) for f in FORMATS.values() for n in names}
-    dirs |= {Path(p).parent for r in records for p in r.files.values()}
+    files = [Path(p) for r in records for p in r.files.values()]
+    if project.subject_mode:
+        # {dest}/{class}/{subject}/{format}/{file}
+        dirs = {Path(project.destination_dir) / n for n in names} | {f.parents[2] for f in files}
+    else:
+        # {dest}/{format}/{class}/{file}
+        dirs = {class_dir(project.destination_dir, fmt, n) for fmt in FORMATS.values() for n in names}
+        dirs |= {f.parent for f in files}
     return {d.resolve() for d in dirs}
+
+
+def _dataset_root(class_folder: Path, subject_mode: bool) -> Path:
+    return class_folder.parent if subject_mode else class_folder.parent.parent
 
 
 def delete_project_files(
@@ -65,11 +76,14 @@ def delete_project_files(
         except OSError as exc:
             result.errors.append(f"{directory}: {exc.strerror or exc}")
 
-    # Format folders, then the destination, only if now empty.
-    parents = {d.parent for d in targets} | {d.parent.parent for d in targets}
-    for directory in sorted(parents, key=lambda p: len(p.parts), reverse=True):
+    # Folders between a class folder and its dataset root, then the root itself,
+    # only if now empty. Never anything above the root.
+    roots = {_dataset_root(d, project.subject_mode) for d in targets}
+    for root in roots:
+        inside = {d.parent for d in targets if _dataset_root(d, project.subject_mode) == root}
+        result.deleted_folders += prune_empty(inside, root)
         try:
-            directory.rmdir()
+            root.rmdir()
             result.deleted_folders += 1
         except OSError:
             pass  # not empty, or already gone

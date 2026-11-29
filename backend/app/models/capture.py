@@ -22,6 +22,11 @@ class CaptureRecord(Base):
     )
     # Snapshot of the class name, so history survives a deleted class.
     class_name: Mapped[str] = mapped_column(String(120), index=True)
+    # Only in subject projects; the name is a snapshot, like class_name.
+    subject_id: Mapped[int | None] = mapped_column(
+        ForeignKey("project_subjects.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    subject_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     image_name: Mapped[str] = mapped_column(String(160))
     index: Mapped[int] = mapped_column(Integer)
     # {format_key: absolute file path}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Copy, MoreHorizontal, Trash2 } from '@lucide/vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { toast } from 'vue-sonner'
 
 import ConfirmDialog from '@/components/common/ConfirmDialog.vue'
@@ -19,6 +19,7 @@ import type { CaptureRecord } from '@/types'
 import { formatCount, formatDate, formatTime } from '@/utils/format'
 
 const history = useHistoryStore()
+const hasSubjects = computed(() => history.items.some((r) => r.subject_name))
 const toDelete = ref<CaptureRecord | null>(null)
 const confirmOpen = ref(false)
 
@@ -62,6 +63,7 @@ async function confirmDelete() {
         <col class="w-[84px]" />
         <col />
         <col class="w-[16%]" />
+        <col v-if="hasSubjects" class="w-[14%]" />
         <col class="w-[18%]" />
         <col class="w-[18%]" />
         <col class="w-[130px]" />
@@ -72,6 +74,7 @@ async function confirmDelete() {
           <th scope="col" class="font-normal"><span class="sr-only">Preview</span></th>
           <th scope="col" class="font-normal">Image name</th>
           <th scope="col" class="font-normal">Class</th>
+          <th v-if="hasSubjects" scope="col" class="font-normal">Subject</th>
           <th scope="col" class="font-normal">Project</th>
           <th scope="col" class="font-normal">Formats</th>
           <th scope="col" class="text-right font-normal">Captured</th>
@@ -88,6 +91,7 @@ async function confirmDelete() {
             <p class="truncate font-mono text-small text-faint" :title="folderOf(row)">{{ row.width }}×{{ row.height }}</p>
           </td>
           <td class="truncate pr-4">{{ row.class_name }}</td>
+          <td v-if="hasSubjects" class="truncate pr-4">{{ row.subject_name ?? '—' }}</td>
           <td class="truncate pr-4 text-subtle">{{ row.project_name }}</td>
           <td class="pr-4">
             <span class="flex flex-wrap gap-1">
@@ -123,7 +127,7 @@ async function confirmDelete() {
         <img :src="thumbnailUrl(row.id)" alt="" class="h-[42px] w-14 rounded-sm bg-ground object-cover" loading="lazy" />
         <div class="min-w-0">
           <p class="truncate font-mono">{{ row.image_name }}</p>
-          <p class="truncate text-small text-subtle">{{ row.class_name }} · {{ row.project_name }} · {{ Object.keys(row.files).join(', ') }}</p>
+          <p class="truncate text-small text-subtle">{{ row.class_name }}<template v-if="row.subject_name"> / {{ row.subject_name }}</template> · {{ row.project_name }} · {{ Object.keys(row.files).join(', ') }}</p>
         </div>
         <div class="text-right text-small num">
           <p>{{ formatDate(row.captured_at) }}</p>

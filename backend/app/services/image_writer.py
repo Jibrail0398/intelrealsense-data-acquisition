@@ -1,10 +1,14 @@
 """Output formats and the atomic writer that saves one shot in each of them.
 
-Folder layout produced for a project:
+Folder layout of a project:
 
     {destination_dir}/{format.folder}/{class_name}/{class_name}-{index:04d}.{ext}
+    e.g. /data/stunting/png/tidak stunting/tidak stunting-0007.png
 
-e.g. ``/data/stunting/png/tidak stunting/tidak stunting-0007.png``.
+and, when the project tracks subjects (one named individual per folder):
+
+    {destination_dir}/{class_name}/{subject}/{format.folder}/{subject}-{index:04d}.{ext}
+    e.g. /data/stunting/stunting/Dani/png/Dani-0003.png
 """
 
 import io
@@ -64,12 +68,22 @@ FORMATS: dict[str, OutputFormat] = {
 }
 
 
-def output_path(destination_dir: str | Path, fmt: OutputFormat, class_name: str, name: str) -> Path:
-    return Path(destination_dir) / fmt.folder / class_name / f"{name}.{fmt.ext}"
+def shot_dir(destination_dir: str | Path, fmt: OutputFormat, class_name: str, subject: str | None = None) -> Path:
+    """The folder one format's files go to, in either layout."""
+    if subject is None:
+        return Path(destination_dir) / fmt.folder / class_name
+    return Path(destination_dir) / class_name / subject / fmt.folder
+
+
+def output_path(
+    destination_dir: str | Path, fmt: OutputFormat, class_name: str, name: str, subject: str | None = None
+) -> Path:
+    return shot_dir(destination_dir, fmt, class_name, subject) / f"{name}.{fmt.ext}"
 
 
 def class_dir(destination_dir: str | Path, fmt: OutputFormat, class_name: str) -> Path:
-    return Path(destination_dir) / fmt.folder / class_name
+    """A class folder in the format-first layout (projects without subjects)."""
+    return shot_dir(destination_dir, fmt, class_name)
 
 
 def write_shot(
@@ -79,6 +93,7 @@ def write_shot(
     name: str,
     color: np.ndarray,
     depth: np.ndarray,
+    subject: str | None = None,
 ) -> dict[str, str]:
     """Write one RGB/depth pair in every format, all or nothing.
 
@@ -90,7 +105,7 @@ def write_shot(
     try:
         for key in format_keys:
             fmt = FORMATS[key]
-            target = output_path(destination_dir, fmt, class_name, name)
+            target = output_path(destination_dir, fmt, class_name, name, subject)
             if target.exists():
                 raise FileExistsError(f"{target} already exists")
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -3,7 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.services.image_writer import FORMATS
-from app.utils.naming import validate_class_name
+from app.utils.naming import validate_class_name, validate_subject_name
 
 
 def _check_formats(value: list[str]) -> list[str]:
@@ -33,6 +33,7 @@ class ClassOut(BaseModel):
     name: str
     position: int
     count: int = 0
+    subject_count: int = 0
 
 
 class ProjectOut(BaseModel):
@@ -42,6 +43,7 @@ class ProjectOut(BaseModel):
     name: str
     destination_dir: str
     formats: list[str]
+    subject_mode: bool = False
     classes: list[ClassOut]
     total_captures: int = 0
     created_at: datetime
@@ -53,6 +55,7 @@ class ProjectCreate(BaseModel):
     destination_dir: str = Field(min_length=1)
     formats: list[str]
     classes: list[str]
+    subject_mode: bool = False
 
     @field_validator("formats")
     @classmethod
@@ -77,6 +80,8 @@ class ProjectUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=120)
     destination_dir: str | None = Field(None, min_length=1)
     formats: list[str] | None = None
+    # Only while the project has no captures: the two folder layouts do not mix.
+    subject_mode: bool | None = None
 
     @field_validator("formats")
     @classmethod
@@ -99,6 +104,28 @@ class ClassUpdate(ClassCreate):
 
 class ClassOrder(BaseModel):
     class_ids: list[int]
+
+
+class SubjectOut(BaseModel):
+    id: int
+    class_id: int
+    name: str
+    count: int = 0
+    created_at: datetime
+    last_used_at: datetime
+
+
+class SubjectCreate(BaseModel):
+    name: str
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        return validate_subject_name(v)
+
+
+class SubjectUpdate(SubjectCreate):
+    pass
 
 
 class ProjectDeleteResult(BaseModel):

@@ -14,6 +14,7 @@ import { useProjectStore } from '@/stores/projects'
 import { plural } from '@/utils/format'
 
 import StreamTile from './StreamTile.vue'
+import SubjectNameInput from './SubjectNameInput.vue'
 
 const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
@@ -39,15 +40,20 @@ const state = computed(() => {
   return capture.blockedReason() ?? `Next ${capture.nextName?.image_name ?? '—'}`
 })
 
-// The class panel is hidden behind the modal, so say which class is now active.
+// The class and subject panels are hidden behind the modal, so say what is now active.
+// Watch the subject's name, not its id: a new subject's name is known only once the
+// subject list reloads, and a class switch resolves its subject a moment later.
+// The later toast replaces the earlier one.
 watch(
-  () => projects.activeClassId,
+  () => [projects.activeClassId, projects.activeSubject?.name],
   () => {
     const cls = projects.activeClass
     if (!open.value || !cls) return
+    const parts = [`Class ${classIndex.value + 1} of ${classes.value.length}`, plural(cls.count, 'image')]
+    if (projects.tracksSubjects) parts.unshift(`Subject: ${projects.activeSubject?.name ?? 'none yet, press N'}`)
     toast(`Capturing class: ${cls.name}`, {
       id: 'active-class', // replace the previous one instead of stacking
-      description: `Class ${classIndex.value + 1} of ${classes.value.length} · ${plural(cls.count, 'image')}`,
+      description: parts.join(' · '),
       duration: 1800,
     })
   },
@@ -96,7 +102,15 @@ function onOpenAutoFocus(event: Event) {
           <span class="num text-subtle">
             {{ classIndex + 1 }}/{{ classes.length }} · {{ plural(projects.activeClass.count, 'image') }}
           </span>
+          <template v-if="projects.tracksSubjects">
+            <span class="text-subtle">/</span>
+            <span class="text-section leading-7 font-semibold" :class="!projects.activeSubject && 'text-subtle'">
+              {{ projects.activeSubject?.name ?? 'no subject' }}
+            </span>
+          </template>
         </div>
+
+        <SubjectNameInput v-if="projects.tracksSubjects" compact />
 
         <Button variant="outline" @click="open = false">
           <Minimize2 />Close <Kbd>Esc</Kbd>
@@ -150,6 +164,7 @@ function onOpenAutoFocus(event: Event) {
         <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
           <span class="flex items-center gap-1.5"><Kbd>←</Kbd><Kbd>→</Kbd> switch class</span>
           <span class="flex items-center gap-1.5"><Kbd>Space</Kbd> capture</span>
+          <span v-if="projects.tracksSubjects" class="flex items-center gap-1.5"><Kbd>N</Kbd> name subject</span>
           <span class="flex items-center gap-1.5"><Kbd>Esc</Kbd> {{ capture.countdown !== null ? 'cancel countdown' : 'close' }}</span>
         </span>
         <span class="text-ink" role="status">{{ state }}</span>
