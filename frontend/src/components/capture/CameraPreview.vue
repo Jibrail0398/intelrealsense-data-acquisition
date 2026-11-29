@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RefreshCw } from '@lucide/vue'
+import { Maximize2, RefreshCw } from '@lucide/vue'
 import { computed, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -10,12 +10,16 @@ import { errorMessage } from '@/services/api'
 import { useCameraStore } from '@/stores/camera'
 import { useCaptureStore } from '@/stores/capture'
 
+import PreviewMaximizeDialog from './PreviewMaximizeDialog.vue'
 import StreamTile from './StreamTile.vue'
 
 const camera = useCameraStore()
 const capture = useCaptureStore()
 const { reading, probe, clear } = useDepthProbe()
 const actionError = ref<string | null>(null)
+// While maximized, the small tiles pause their streams: two MJPEG streams at a
+// time, not four, out of the browser's six connections to the backend.
+const maximized = ref(false)
 
 // A distance read before the cable came out is not a reading any more.
 watch(() => camera.isConnected, (connected) => !connected && clear())
@@ -66,21 +70,33 @@ async function reconnect() {
       <h2 id="camera-heading" class="flex items-center gap-2 text-base font-semibold">
         <CameraStatusDot />{{ camera.backendOnline ? statusTitle : 'Backend offline' }}
       </h2>
-      <p class="min-w-0 truncate text-small text-subtle" :title="statusLine">{{ statusLine }}</p>
+      <div class="flex min-w-0 items-center gap-3">
+        <p class="min-w-0 truncate text-small text-subtle" :title="statusLine">{{ statusLine }}</p>
+        <Button
+          size="icon-sm"
+          variant="outline"
+          aria-label="Maximize preview"
+          title="Maximize preview"
+          @click="maximized = true"
+        >
+          <Maximize2 />
+        </Button>
+      </div>
     </header>
 
     <div class="grid flex-1 gap-4 sm:grid-cols-2">
       <StreamTile
         kind="rgb"
         label="RGB"
-        :live="camera.isConnected"
+        :live="camera.isConnected && !maximized"
         :nonce="camera.streamNonce"
         :width="color.width"
         :height="color.height"
       >
         <template #meta>{{ color.width }}×{{ color.height }} · {{ color.fps }} fps</template>
         <template #offline>
-          <div class="grid justify-items-center gap-3">
+          <span v-if="maximized">Shown in the maximized view</span>
+          <div v-else class="grid justify-items-center gap-3">
             <p>{{ statusLine }}</p>
             <div v-if="camera.backendOnline && camera.status?.status !== 'connecting'" class="flex gap-2">
               <Button size="sm" variant="outline" @click="reconnect"><RefreshCw />Connect</Button>
@@ -104,7 +120,7 @@ async function reconnect() {
       <StreamTile
         kind="depth"
         label="Depth"
-        :live="camera.isConnected"
+        :live="camera.isConnected && !maximized"
         :nonce="camera.streamNonce"
         :width="depthFrame.width"
         :height="depthFrame.height"
@@ -115,8 +131,15 @@ async function reconnect() {
           <template v-if="reading">{{ reading.metres ? `${reading.metres.toFixed(3)} m` : 'no depth' }} at {{ reading.x }}, {{ reading.y }}</template>
           <template v-else>{{ depth.width }}×{{ depth.height }} · {{ depth.fps }} fps{{ aligned ? ' · aligned to RGB' : '' }}</template>
         </template>
-        <template #offline><span /></template>
+        <template #offline><span v-if="maximized">Shown in the maximized view</span></template>
       </StreamTile>
     </div>
+
+    <PreviewMaximizeDialog
+      v-model:open="maximized"
+      :color="color"
+      :depth-frame="depthFrame"
+      :status-line="statusLine"
+    />
   </section>
 </template>

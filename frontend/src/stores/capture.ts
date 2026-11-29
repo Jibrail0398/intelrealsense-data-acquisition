@@ -109,10 +109,12 @@ export const useCaptureStore = defineStore('capture', () => {
     }
   }
 
-  function cancel() {
-    if (countdown.value === null) return
+  /** Returns false when there was no countdown, so Esc can do its usual job (closing a dialog). */
+  function cancel(): boolean {
+    if (countdown.value === null) return false
     stopTimer()
     toast('Countdown cancelled')
+    return true
   }
 
   function stopTimer() {

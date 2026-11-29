@@ -7,21 +7,28 @@ import { SHORTCUTS, type ShortcutAction } from '@/constants/shortcuts'
  * the listener lives exactly as long as the view is mounted, so the keys do
  * nothing on History or Settings.
  */
-export function useCaptureShortcuts(handlers: Record<ShortcutAction, () => void>) {
+/** A handler returns false when the key did nothing, leaving it to the browser and other listeners. */
+export function useCaptureShortcuts(handlers: Record<ShortcutAction, () => boolean | void>) {
   function onKeydown(event: KeyboardEvent) {
     if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return
-    if (isTyping(event.target) || document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]')) {
-      return
-    }
+    if (isTyping(event.target) || document.querySelector(BLOCKING_OVERLAYS)) return
     const shortcut = SHORTCUTS.find((s) => s.keys.includes(event.code))
     if (!shortcut) return
-    event.preventDefault()
-    handlers[shortcut.action]()
+    if (handlers[shortcut.action]() !== false) event.preventDefault()
   }
 
   onMounted(() => window.addEventListener('keydown', onKeydown))
   onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 }
+
+// Any open dialog, menu or dropdown owns the keyboard, except a dialog marked
+// data-capture-shortcuts (the maximized preview), where capturing goes on.
+const BLOCKING_OVERLAYS = [
+  '[role="dialog"]:not([data-capture-shortcuts])',
+  '[role="alertdialog"]',
+  '[role="listbox"]',
+  '[role="menu"]',
+].join(', ')
 
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
