@@ -1,0 +1,28 @@
+#include <windows.h>
+
+1 ICON "app.ico"
+
+1 VERSIONINFO
+FILEVERSION     1,0,0,0
+PRODUCTVERSION  1,0,0,0
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904E4"
+        BEGIN
+            VALUE "CompanyName",      "Stunting Detection Project\0"
+            VALUE "FileDescription",  "RealSense Dataset Collector (Backend + Frontend)\0"
+            VALUE "FileVersion",      "1.0.0.0\0"
+            VALUE "InternalName",     "RealSenseCollector\0"
+            VALUE "OriginalFilename", "RealSenseCollector.exe\0"
+            VALUE "ProductName",      "RealSense Dataset Collector\0"
+            VALUE "ProductVersion",   "1.0.0.0\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1252
+    END
+END

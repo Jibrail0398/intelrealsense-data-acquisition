@@ -6,9 +6,11 @@ session, a missing zenity), the frontend falls back to browsing folders through
 ``list_directory``.
 """
 
+import importlib.util
 import os
 import platform
 import shutil
+import string
 import subprocess
 import sys
 from pathlib import Path
@@ -26,18 +28,38 @@ path = filedialog.askdirectory(initialdir=sys.argv[1] or None, title='Choose des
 print(path or '', end='')
 """
 
+_PS_SCRIPT = """
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$top = New-Object System.Windows.Forms.Form
+$top.TopMost = $true
+$dlg = New-Object System.Windows.Forms.FolderBrowserDialog
+$dlg.Description = 'Choose destination folder'
+$dlg.ShowNewFolderButton = $true
+if ($args.Count -gt 0 -and $args[0] -and (Test-Path -LiteralPath $args[0])) {
+    $dlg.SelectedPath = $args[0]
+}
+$res = $dlg.ShowDialog($top)
+if ($res -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    [Console]::Write($dlg.SelectedPath)
+    exit 0
+}
+exit 1
+"""
+
 
 def pick_directory(initial: str | None = None) -> PickedDirectory:
     start = initial if initial and Path(initial).is_dir() else str(Path.home())
     for method, command in _dialog_commands(start):
         try:
-            done = subprocess.run(command, capture_output=True, text=True, timeout=_DIALOG_TIMEOUT)
+            done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", timeout=_DIALOG_TIMEOUT)
         except (OSError, subprocess.TimeoutExpired):
             continue
         out = done.stdout.strip()
         if done.returncode == 0:
             return PickedDirectory(path=out or None, method=method)
-        # zenity, kdialog and osascript exit 1 when the user cancels.
+        # Native pickers exit 1 when the user cancels.
         if done.returncode == 1 and method != "tkinter":
             return PickedDirectory(path=None, method=method)
     raise UnavailableError("No native folder dialog is available on this system", code="picker_unavailable")
@@ -58,8 +80,17 @@ def _dialog_commands(start: str) -> list[tuple[str, list[str]]]:
                                         "--title=Choose destination folder", f"--filename={start}/"]))
         if shutil.which("kdialog"):
             commands.append(("kdialog", ["kdialog", "--getexistingdirectory", start]))
-    if system == "Windows" or (system == "Linux" and os.environ.get("DISPLAY")):
-        commands.append(("tkinter", [sys.executable, "-c", _TK_SCRIPT, start]))
+    elif system == "Windows":
+        picker_exe = os.environ.get("RS_PICKER_EXE")
+        if picker_exe and Path(picker_exe).is_file():
+            commands.append(("win32", [picker_exe, "--pick-directory", start]))
+        pwsh = shutil.which("powershell.exe") or shutil.which("powershell")
+        if pwsh:
+            ps_cmd = [pwsh, "-NoProfile", "-NonInteractive", "-STA", "-Command", _PS_SCRIPT, start]
+            commands.append(("powershell", ps_cmd))
+    if (system == "Windows" or (system == "Linux" and os.environ.get("DISPLAY"))) and not getattr(sys, "frozen", False):
+        if importlib.util.find_spec("tkinter") is not None:
+            commands.append(("tkinter", [sys.executable, "-c", _TK_SCRIPT, start]))
     return commands
 
 
@@ -102,6 +133,12 @@ def _shortcuts() -> list[DirectoryEntry]:
     home = Path.home()
     candidates = [("Home", home), ("Documents", home / "Documents"), ("Pictures", home / "Pictures"),
                   ("Desktop", home / "Desktop")]
-    if platform.system() == "Linux":
+    system = platform.system()
+    if system == "Linux":
         candidates += [("Media", Path("/media") / home.name), ("Mounts", Path("/mnt"))]
+    elif system == "Windows":
+        for drive in string.ascii_uppercase:
+            root = Path(f"{drive}:\\")
+            if root.is_dir():
+                candidates.append((f"Drive {drive}:", root))
     return [DirectoryEntry(name=n, path=str(p)) for n, p in candidates if p.is_dir()]

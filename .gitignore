@@ -58,3 +58,5 @@ __pycache__/
 .taste-skill
 .vscode
 android
+.build-cache/
+RealSenseCollector_Data/

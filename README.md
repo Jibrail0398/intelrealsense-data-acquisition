@@ -143,7 +143,29 @@ bila `pip install` gagal, jalankan dengan `CAMERA_BACKEND=mock` atau build libre
 
 ## 4. Menjalankan aplikasi
 
-### Cara cepat: `start.sh`
+### Windows Standalone (1 File `.exe`, tanpa instal Python / Node.js)
+
+Seluruh aplikasi (Backend Python + `pyrealsense2` + OpenCV + Frontend Vue) sudah dipaketkan menjadi satu file executable mandiri untuk Windows 10/11 (64-bit):
+
+- **File siap pakai**: `dist/RealSenseCollector.exe`
+- **Cara menjalankan**: klik dua kali `RealSenseCollector.exe`. Server backend dan frontend langsung berjalan bersamaan di satu alamat (`http://127.0.0.1:8000`, atau port bebas berikutnya bila 8000 terpakai) dan otomatis membuka antarmuka aplikasi di browser.
+- **Penyimpanan database**: database SQLite disimpan secara portabel di folder `RealSenseCollector_Data\app.db` tepat di sebelah file `.exe` (atau fallback ke `%LOCALAPPDATA%\RealSenseCollector\data\app.db`). Anda juga dapat menaruh file `.env` di sebelah `.exe` bila ingin mengatur konfigurasi khusus.
+- **Opsi baris perintah (opsional)**:
+  ```powershell
+  .\RealSenseCollector.exe --mock          # jalankan dengan kamera simulasi tanpa hardware RealSense
+  .\RealSenseCollector.exe --port 8080     # pilih port tertentu
+  .\RealSenseCollector.exe --no-browser    # jalankan tanpa membuka tab browser otomatis
+  ```
+- **Mem-build ulang file `.exe`**:
+  ```bash
+  # Dari Linux atau Windows (otomatis build Vue dist + paketkan runtime Windows x64):
+  python3 scripts/build_windows_exe.py
+
+  # Alternatif build native menggunakan PyInstaller langsung di Windows:
+  scripts\build_pyinstaller_windows.bat
+  ```
+
+### Cara cepat (mode pengembangan): `start.sh`
 
 > `start.sh` **hanya bisa dipakai setelah semua kebutuhan (bagian 1–2) terpasang dan instalasi (bagian 3)
 > selesai**. Skrip ini tidak memasang apa pun; ia hanya menyalakan backend lalu frontend sekaligus.
